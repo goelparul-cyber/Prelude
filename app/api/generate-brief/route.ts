@@ -114,7 +114,7 @@ ${isLikelyGeneric ? 'IMPORTANT: The user input appears to be generic (just names
 
 INSTRUCTIONS:
 0. **opening_coach_note**: ${isLikelyGeneric ? 'Leave this as an empty string "" - do NOT create an opening coach note for generic inputs.' : 'CRITICAL: Generate a short coach note (2-3 sentences max) that matches the emotional tone of the situation. Classify into ONE category: 1) Anxious/vulnerable (nerves, conflict, trust repair) - validate difficulty, normalize emotion, ground the user. 2) Positive but stretching (promotion, new role, increased visibility) - acknowledge milestone, express confidence, frame as opportunity. 3) Neutral/practical (routine check-ins, alignment, planning) - calm, focused, pragmatic. The note should set the emotional posture for the rest of the page. If the situation clearly fits one category, use that tone. If uncertain, default to neutral/practical.'}
-1. **meeting_goal**: ${isLikelyGeneric ? 'Create a high-level, broadly applicable goal statement. Do NOT assume specific topics or outcomes. Use user-centered language like "You would like..." or "A good outcome for you would be...".' : 'Write from the user\'s perspective using "You would like..." or "A good outcome for you would be...". Avoid declarative or third-person summaries. Make it feel like you\'re speaking directly to them about what they want, not documenting an objective.'}
+1. **meeting_goal**: ${isLikelyGeneric ? 'Create a high-level, broadly applicable goal statement. Do NOT assume specific topics or outcomes. Use natural, conversational language that reflects what you heard them say.' : 'Write this as if you are reflecting back what you heard them say, not documenting a formal objective. Use natural, conversational language. Instead of "You would like this meeting to reaffirm your support..." try "You want to make sure they know you care about their well-being, and also help them figure out what to focus on." Use shorter sentences. Use "you" and "they" naturally. Make it feel like a coach summarizing what matters to them, not a corporate goal statement. Avoid phrases like "effectively", "reaffirm", "prioritize their tasks and responsibilities" - use simpler, more human words.'}
 2. **presence_intention**: ${isLikelyGeneric ? 'Create a high-level, broadly applicable intention. Use natural, spoken language as if talking to the user.' : 'Use natural, spoken language. Write as if you are talking directly to the user, not documenting traits. Avoid corporate adjectives (e.g., "collaborative partner", "strategic thinker") unless the user used them first. Soften and humanize the language. For example, instead of "Show up as a collaborative partner", try "You want to come across as someone who listens and works together" or similar natural phrasing.'}
 3. **strategy_approach**: ${isLikelyGeneric ? 'Create a high-level, broadly applicable approach. You MUST include the phrase "This is a general approach to meeting prep" or "general starting point" or "adjust based on what matters most in your situation" to signal this is generic guidance.' : hasEmotionalContent ? 'CRITICAL: You MUST start this field with emotional acknowledgment. Begin with a sentence that acknowledges the difficulty or emotional weight (e.g., "It makes sense to feel nervous about broaching this topic again after not being promoted..." or "This is a vulnerable conversation, and it\'s understandable that you\'re feeling this way..."). Normalize their concern. THEN provide guidance that prioritizes relational flow over step-by-step instruction. Write as guidance someone could hold in mind during the conversation, not a checklist. Frame it as support, not instruction.' : 'Create guidance that prioritizes relational flow over step-by-step instruction. Write as guidance someone could hold in mind during the conversation, not a checklist. Focus on how to be in the conversation, not what to say in sequence.'}
 4. **talking_points**: Leave this as an empty array [] - do NOT create talking points for MVP.
@@ -612,11 +612,15 @@ If the input contains actionable context, generate the coaching brief as JSON. C
       ...metadataFields // Preserve metadata
     };
 
+    const inferredType = (brief as any)._inferredType;
+    const lens = (brief as any)._llmClassification || 'NOT PROVIDED';
     console.log('📤 Returning brief to frontend:', {
       hasBrief: !!brief,
-      hasInferredType: !!(brief as any)._inferredType,
-      inferredType: (brief as any)._inferredType,
-      willBeGeneric: (brief as any)._inferredType === 'GENERIC' ? 'YES' : 'NO'
+      hasInferredType: !!inferredType,
+      inferredType: inferredType,
+      willBeGeneric: inferredType === 'GENERIC' ? 'YES' : 'NO',
+      lens: inferredType === 'RICH' ? lens : 'N/A (GENERIC)',
+      classificationReason: (brief as any)._llmReason || 'NOT PROVIDED'
     });
 
     return NextResponse.json({ brief });
@@ -755,7 +759,7 @@ You are updating an existing coaching brief based on user feedback. Your task:
 7. Output valid JSON only (no markdown, no code blocks)
 
 FIELD-LEVEL REQUIREMENTS:
-- meeting_goal: Use user-centered language like "You would like..." or "A good outcome for you would be...". Avoid declarative or third-person summaries.
+- meeting_goal: Write this as if you are reflecting back what you heard them say, not documenting a formal objective. Use natural, conversational language with shorter sentences. Use "you" and "they" naturally. Make it feel like a coach summarizing what matters to them, not a corporate goal statement. Avoid stiff phrases like "effectively", "reaffirm", "prioritize their tasks and responsibilities" - use simpler, more human words. Instead of "You would like this meeting to reaffirm your support..." try "You want to make sure they know you care about their well-being, and also help them figure out what to focus on."
 - presence_intention: Use natural, spoken language. Write as if you are talking directly to the user, not documenting traits. Avoid corporate adjectives unless the user used them first.
 - strategy_approach: Prioritize relational flow over step-by-step instruction. Write as guidance someone could hold in mind during the conversation, not a checklist. If the input involves nerves, feedback, growth, promotion, relational risk, vulnerability, or stakes, start with emotional acknowledgment.
 
@@ -809,7 +813,7 @@ Update the coaching brief based on:
 Keep parts of the existing brief that still fit with both the original input and the refinement. Adjust or replace parts that no longer fit based on the refinement. If the refinement adds missing context, use it to become more specific.
 
 FIELD-LEVEL REQUIREMENTS:
-- meeting_goal: Use user-centered language like "You would like..." or "A good outcome for you would be..."
+- meeting_goal: Write this as if you are reflecting back what you heard them say, not documenting a formal objective. Use natural, conversational language with shorter sentences. Avoid stiff phrases like "effectively", "reaffirm", "prioritize their tasks and responsibilities" - use simpler, more human words.
 - presence_intention: Use natural, spoken language. Avoid corporate adjectives unless the user used them first.
 - strategy_approach: Prioritize relational flow over step-by-step instruction. Write as guidance to hold in mind, not a checklist.
 
@@ -861,12 +865,48 @@ Output valid JSON only. talking_points and anticipated_pushback must be empty ar
     }
 
     try {
-      brief = JSON.parse(responseText);
+      const parsedResponse: any = JSON.parse(responseText);
+      
+      // Extract classification if present
+      const classification = parsedResponse.classification;
+      const classificationReason = parsedResponse.classification_reason;
+      
+      // Determine inferred type (similar to main generation flow)
+      const strategyText = parsedResponse.strategy_approach?.toLowerCase() || '';
+      const goalText = parsedResponse.meeting_goal?.toLowerCase() || '';
+      const hasGenericFraming = 
+        strategyText.includes('general approach') ||
+        strategyText.includes('general starting point') ||
+        strategyText.includes('adjust based on what matters') ||
+        strategyText.includes('broadly applicable') ||
+        strategyText.includes('high-level') ||
+        goalText.includes('general approach') ||
+        goalText.includes('general starting point') ||
+        goalText.includes('broadly applicable') ||
+        goalText.includes('high-level');
+      
+      const inferredType = hasGenericFraming ? 'GENERIC' : 'RICH';
+      const lens = classification || 'NOT PROVIDED';
+      
+      // Remove classification fields from brief (they're metadata only)
+      const { classification: _, classification_reason: __, ...briefWithoutClassification } = parsedResponse;
+      
+      // Store classification info in brief object for frontend to use
+      brief = {
+        ...briefWithoutClassification,
+        _inferredType: inferredType,
+        _llmClassification: classification,
+        _llmReason: classificationReason
+      } as any;
+      
       console.log('✅ Refinement - Parsed brief:', {
         meeting_goal: brief.meeting_goal?.substring(0, 50),
         strategy_approach: brief.strategy_approach?.substring(0, 50),
         talking_points_count: brief.talking_points?.length,
-        pushback_count: brief.anticipated_pushback?.length
+        pushback_count: brief.anticipated_pushback?.length,
+        inferredType: inferredType,
+        lens: inferredType === 'RICH' ? lens : 'N/A (GENERIC)',
+        classificationReason: classificationReason || 'NOT PROVIDED'
       });
     } catch (e) {
       console.error('❌ Failed to parse JSON response:', e);
@@ -875,8 +915,12 @@ Output valid JSON only. talking_points and anticipated_pushback must be empty ar
       return NextResponse.json({ brief: existingBrief });
     }
 
+    const refinementLens = (brief as any)?._llmClassification || 'NOT PROVIDED';
+    const refinementInferredType = (brief as any)?._inferredType;
     console.log('📤 Refinement - Returning brief:', {
-      meeting_goal: brief.meeting_goal?.substring(0, 50)
+      meeting_goal: brief.meeting_goal?.substring(0, 50),
+      inferredType: refinementInferredType,
+      lens: refinementInferredType === 'RICH' ? refinementLens : 'N/A (GENERIC)'
     });
     return NextResponse.json({ brief });
   } catch (error) {

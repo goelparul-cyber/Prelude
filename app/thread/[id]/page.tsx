@@ -248,7 +248,6 @@ export default function ThreadPage() {
             brief={brief}
             onBriefChange={setBrief}
             onRefineWithCoach={handleRefineWithCoach}
-            onSaveSession={handleSaveSession}
             onCancel={handleCancel}
           />
         )}

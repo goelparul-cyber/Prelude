@@ -195,7 +195,12 @@ export default function HomePage() {
         if (apiInferredType) {
           // Use API's inference
           prepState = apiInferredType === 'GENERIC' ? 'REFLECTION_GENERIC' : 'REFLECTION_RICH';
-          console.log('✅ Using API inference:', prepState);
+          const lens = (data.brief as any)?._llmClassification || 'NOT PROVIDED';
+          console.log('✅ Using API inference:', {
+            prepState,
+            lens: prepState === 'REFLECTION_RICH' ? lens : 'N/A (GENERIC)',
+            classificationReason: (data.brief as any)?._llmReason || 'NOT PROVIDED'
+          });
         } else {
           // Fall back to frontend inference
           console.log('⚠️ No API inference, using frontend logic');
@@ -366,11 +371,15 @@ export default function HomePage() {
       return;
     }
     
+    const currentLens = (brief as any)?._llmClassification || 'NOT PROVIDED';
+    const currentInferredType = (brief as any)?._inferredType;
     console.log('🔄 handleRefine called with:', {
       refineText: refineText.substring(0, 100),
       hasBrief: !!brief,
       briefMeetingGoal: brief.meeting_goal?.substring(0, 50),
-      hasAnswers: Object.keys(conversationAnswers).length > 0
+      hasAnswers: Object.keys(conversationAnswers).length > 0,
+      currentInferredType: currentInferredType,
+      currentLens: currentInferredType === 'RICH' ? currentLens : 'N/A (GENERIC)'
     });
     
     setIsLoading(true);
@@ -400,12 +409,16 @@ export default function HomePage() {
 
       if (response.ok) {
         const data = await response.json();
+        const responseLens = (data.brief as any)?._llmClassification || 'NOT PROVIDED';
+        const responseInferredType = (data.brief as any)?._inferredType;
         console.log('📥 API Response data:', {
           hasBrief: !!data.brief,
           briefType: typeof data.brief,
           briefKeys: data.brief ? Object.keys(data.brief) : null,
           meetingGoal: data.brief?.meeting_goal?.substring(0, 50),
-          strategyApproach: data.brief?.strategy_approach?.substring(0, 50)
+          strategyApproach: data.brief?.strategy_approach?.substring(0, 50),
+          inferredType: responseInferredType,
+          lens: responseInferredType === 'RICH' ? responseLens : 'N/A (GENERIC)'
         });
         
         const parsedBrief: CoachingBriefData = data.brief;
@@ -415,12 +428,17 @@ export default function HomePage() {
           return;
         }
         
+        // Get lens from API response metadata
+        const parsedLens = (data.brief as any)?._llmClassification || 'NOT PROVIDED';
+        const parsedInferredType = (data.brief as any)?._inferredType;
         console.log('✅ Parsed brief:', {
           meeting_goal: parsedBrief.meeting_goal?.substring(0, 50),
           presence_intention: parsedBrief.presence_intention?.substring(0, 50),
           strategy_approach: parsedBrief.strategy_approach?.substring(0, 50),
           talking_points_count: parsedBrief.talking_points?.length,
-          pushback_count: parsedBrief.anticipated_pushback?.length
+          pushback_count: parsedBrief.anticipated_pushback?.length,
+          inferredType: parsedInferredType,
+          lens: parsedInferredType === 'RICH' ? parsedLens : 'N/A (GENERIC)'
         });
         
         // Re-classify as generic or rich
@@ -449,8 +467,11 @@ export default function HomePage() {
           ? 'REFLECTION_GENERIC' 
           : 'REFLECTION_RICH';
         
+        // Get lens from stored brief metadata if available (for refinement flow)
+        const stateLens = (parsedBrief as any)?._llmClassification || (data.brief as any)?._llmClassification || 'NOT PROVIDED';
         console.log('🔄 Updating state:', {
           newPrepState,
+          lens: newPrepState === 'REFLECTION_RICH' ? stateLens : 'N/A (GENERIC)',
           briefMeetingGoal: parsedBrief.meeting_goal?.substring(0, 50)
         });
         
